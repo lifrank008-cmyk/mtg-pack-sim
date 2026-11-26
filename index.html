@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MTG 开包模拟器（原型）</title>
+<style>
+  :root { --bg:#12131a; --panel:#1d1f2b; --text:#e8e8f0; --muted:#9a9cb0; --accent:#c9a227; --rare:#e0b84a; --mythic:#ff6a2b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; background:var(--panel); display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  header h1 { font-size:20px; margin:0 16px 0 0; }
+  input, button, select { font-size:15px; padding:8px 12px; border-radius:6px; border:1px solid #3a3d52; background:#262838; color:var(--text); }
+  button { cursor:pointer; background:#34374d; }
+  button.primary { background:var(--accent); color:#1a1a1a; border:none; font-weight:600; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  #status { color:var(--muted); font-size:14px; }
+  main { display:grid; grid-template-columns:1fr 280px; gap:20px; padding:20px 24px; }
+  @media (max-width:900px){ main { grid-template-columns:1fr; } }
+  #pack { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:16px; align-content:start; }
+  .slot { display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .card { width:170px; aspect-ratio:488/680; perspective:1000px; cursor:pointer; }
+  .inner { position:relative; width:100%; height:100%; transition:transform .6s; transform-style:preserve-3d; }
+  .card.flipped .inner { transform:rotateY(180deg); }
+  .face { position:absolute; inset:0; backface-visibility:hidden; border-radius:8px; overflow:hidden; }
+  .back { background:radial-gradient(circle at 50% 45%,#5a4a2a 0,#2a2218 45%,#151210 100%); border:3px solid #3b3022; display:flex; align-items:center; justify-content:center; color:#a88d54; font-size:28px; font-weight:700; }
+  .front { transform:rotateY(180deg); background:#000; }
+  .front img { width:100%; height:100%; display:block; }
+  .card.flipped.rare .inner { box-shadow:0 0 18px 4px var(--rare); border-radius:8px; }
+  .card.flipped.mythic .inner { box-shadow:0 0 22px 6px var(--mythic); border-radius:8px; }
+  .meta { font-size:12px; color:var(--muted); text-align:center; min-height:32px; }
+  .badge { display:inline-block; padding:1px 6px; border-radius:4px; font-size:11px; margin-right:4px; background:#33364a; }
+  .badge.foil { background:linear-gradient(90deg,#6ad,#c8f,#fd8); color:#111; }
+  .badge.rare { background:var(--rare); color:#111; } .badge.mythic { background:var(--mythic); color:#111; }
+  aside { background:var(--panel); border-radius:10px; padding:16px; align-self:start; }
+  aside h2 { font-size:16px; margin:0 0 10px; }
+  .stat { display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid #2c2f40; font-size:14px; }
+  .stat b { color:var(--accent); }
+  #top { font-size:13px; padding-left:18px; color:var(--muted); }
+  details { margin-top:12px; font-size:13px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:12px; } td { padding:2px 4px; border-bottom:1px solid #2c2f40; }
+  footer { padding:16px 24px; font-size:12px; color:var(--muted); border-top:1px solid #2c2f40; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MTG 开包模拟器</h1>
+  <label>系列代码 <input id="setCode" value="dsk" size="6" title="例如 dsk、blb、fdn、mkm"></label>
+  <button id="loadBtn">载入系列</button>
+  <button id="openBtn" class="primary" disabled>开一包</button>
+  <button id="flipBtn" disabled>全部翻开</button>
+  <button id="boxBtn" disabled>快速开 30 包（统计）</button>
+  <button id="resetBtn" disabled>清空记录</button>
+  <span id="status">输入系列代码后点击“载入系列”。</span>
+</header>
+
+<main>
+  <section id="pack"></section>
+  <aside>
+    <h2 id="setName">未载入系列</h2>
+    <div class="stat"><span>已开包数</span><b id="sPacks">0</b></div>
+    <div class="stat"><span>累计价值（USD）</span><b id="sTotal">$0.00</b></div>
+    <div class="stat"><span>平均每包</span><b id="sAvg">$0.00</b></div>
+    <div class="stat"><span>本包价值</span><b id="sThis">$0.00</b></div>
+    <div class="stat"><span>收藏进度</span><b id="sColl">0 / 0</b></div>
+    <h2 style="margin-top:14px">最高价值卡牌</h2>
+    <ol id="top"></ol>
+    <details>
+      <summary>卡包配比（估算）</summary>
+      <table id="cfgTable"></table>
+      <p>概率为估算值，并非官方数据。价格来自 Scryfall 数据，仅供参考。</p>
+    </details>
+  </aside>
+</main>
+
+<footer>
+  MTG 开包模拟器是非官方粉丝内容，依据 Fan Content Policy 发布，未获 Wizards 认可或背书。部分素材归 Wizards of the Coast 所有。©Wizards of the Coast LLC。
+  卡牌数据和图片来自 Scryfall API。本工具免费使用，不涉及任何付费内容。
+</footer>
+
+<script>
+const API = 'https://api.scryfall.com';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => document.getElementById(id);
+
+// ===== 卡包配比：Play Booster（估算） =====
+// 每个格位使用权重抽取稀有度；空稀有度池会自动跳过。
+const CONFIG = {
+  name: 'Play Booster（估算）',
+  slots: [
+    { label: '普通',        count: 7, pick: { common: 1 } },
+    { label: '非普通',      count: 3, pick: { uncommon: 1 } },
+    { label: '稀有/秘稀',   count: 1, pick: { rare: 7, mythic: 1 } },
+    { label: '万能格',      count: 1, pick: { common: 42, uncommon: 42, rare: 14, mythic: 2 } },
+    { label: '闪卡',        count: 1, foil: true, pick: { common: 60, uncommon: 30, rare: 8.5, mythic: 1.5 } },
+    { label: '地',          count: 1, land: true, foilChance: 0.2 },
+  ]
+};
+
+let pools = null, setCode = '', setTitle = '', currentPack = [];
+let stats = { packs: 0, total: 0, best: [] };
+let collection = {};
+
+// ===== 数据载入 =====
+async function fetchJson(url) {
+  const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.details || `HTTP ${res.status}`);
+  return data;
+}
+
+async function loadSet(code) {
+  const set = await fetchJson(`${API}/sets/${encodeURIComponent(code)}`);
+  const q = encodeURIComponent(`set:${code} is:booster game:paper`);
+  let url = `${API}/cards/search?q=${q}&unique=prints&order=set`;
+  const cards = [];
+  while (url) {
+    const data = await fetchJson(url);
+    cards.push(...data.data);
+    $('status').textContent = `正在载入… 已获取 ${cards.length} 张`;
+    url = data.has_more ? data.next_page : null;
+    if (url) await sleep(150); // 遵守 Scryfall 速率限制
+  }
+  return { set, cards };
+}
+
+function buildPools(cards) {
+  const p = { common: [], uncommon: [], rare: [], mythic: [], land: [] };
+  for (const c of cards) {
+    const type = c.type_line || '';
+    if (type.includes('Basic Land')) { p.land.push(c); continue; }
+    if (c.rarity === 'common' && type.startsWith('Land')) p.land.push(c);
+    if (p[c.rarity]) p[c.rarity].push(c);
+  }
+  if (!p.land.length) p.land = p.common.slice();
+  return p;
+}
+
+// ===== 抽卡逻辑 =====
+function pickRarity(weights) {
+  const entries = Object.entries(weights).filter(([r]) => pools[r] && pools[r].length);
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  let x = Math.random() * total;
+  for (const [r, w] of entries) { if ((x -= w) < 0) return r; }
+  return entries[entries.length - 1][0];
+}
+
+function sample(arr, exclude) {
+  let c = null;
+  for (let i = 0; i < 30; i++) {
+    c = arr[Math.floor(Math.random() * arr.length)];
+    if (!exclude.has(c.id)) break;
+  }
+  return c;
+}
+
+function openPack() {
+  const used = new Set(), out = [];
+  for (const s of CONFIG.slots) {
+    for (let i = 0; i < s.count; i++) {
+      let card, foil = !!s.foil;
+      if (s.land) {
+        card = sample(pools.land, used);
+        foil = Math.random() < s.foilChance;
+      } else {
+        const rarity = pickRarity(s.pick);
+        card = sample(pools[rarity], s.foil ? new Set() : used);
+      }
+      if (!card) continue;
+      used.add(card.id);
+      out.push({ card, foil, slot: s.label });
+    }
+  }
+  return out;
+}
+
+function price(e) {
+  const p = e.card.prices || {};
+  const v = e.foil ? (p.usd_foil ?? p.usd_etched ?? p.usd) : (p.usd ?? p.usd_foil);
+  return v ? parseFloat(v) : 0;
+}
+const imgOf = c => c.image_uris?.normal || c.card_faces?.[0]?.image_uris?.normal || '';
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
+const money = v => `$${v.toFixed(2)}`;
+
+// ===== 记录与统计 =====
+function record(pack) {
+  stats.packs++;
+  const value = pack.reduce((s, e) => s + price(e), 0);
+  stats.total += value;
+  for (const e of pack) {
+    collection[e.card.id] = (collection[e.card.id] || 0) + 1;
+    stats.best.push({ name: e.card.name, foil: e.foil, v: price(e) });
+  }
+  stats.best.sort((a, b) => b.v - a.v);
+  stats.best = stats.best.slice(0, 5);
+  save();
+  return value;
+}
+
+function save() { localStorage.setItem(`mtgsim:${setCode}`, JSON.stringify({ stats, collection })); }
+function restore() {
+  const raw = localStorage.getItem(`mtgsim:${setCode}`);
+  const d = raw ? JSON.parse(raw) : null;
+  stats = d?.stats || { packs: 0, total: 0, best: [] };
+  collection = d?.collection || {};
+}
+
+function renderStats(thisValue) {
+  $('sPacks').textContent = stats.packs;
+  $('sTotal').textContent = money(stats.total);
+  $('sAvg').textContent = money(stats.packs ? stats.total / stats.packs : 0);
+  if (thisValue !== undefined) $('sThis').textContent = money(thisValue);
+  const all = new Set([...pools.common, ...pools.uncommon, ...pools.rare, ...pools.mythic].map(c => c.id));
+  const owned = Object.keys(collection).filter(id => all.has(id)).length;
+  $('sColl').textContent = `${owned} / ${all.size}（${all.size ? (owned / all.size * 100).toFixed(1) : 0}%）`;
+  $('top').innerHTML = stats.best.map(b => `<li>${esc(b.name)}${b.foil ? '（闪）' : ''} — ${money(b.v)}</li>`).join('');
+}
+
+function renderConfig() {
+  const rows = CONFIG.slots.map(s => {
+    const detail = s.land ? `基本地/普通地，${s.foilChance * 100}% 闪卡`
+      : Object.entries(s.pick).map(([r, w]) => `${r} ${w}`).join('，');
+    return `<tr><td>${s.label} ×${s.count}</td><td>${detail}</td></tr>`;
+  });
+  $('cfgTable').innerHTML = rows.join('');
+}
+
+// ===== 界面渲染 =====
+function renderPack(pack) {
+  $('pack').innerHTML = pack.map((e, i) => {
+    const r = e.card.rarity;
+    const cls = r === 'mythic' ? 'mythic' : r === 'rare' ? 'rare' : '';
+    const rBadge = cls ? `<span class="badge ${cls}">${r === 'mythic' ? '秘稀' : '稀有'}</span>` : '';
+    const fBadge = e.foil ? '<span class="badge foil">闪卡</span>' : '';
+    return `<div class="slot">
+      <div class="card ${cls}" data-i="${i}">
+        <div class="inner">
+          <div class="face back">MTG</div>
+          <div class="face front"><img src="${imgOf(e.card)}" alt="${esc(e.card.name)}" loading="lazy"></div>
+        </div>
+      </div>
+      <div class="meta">${rBadge}${fBadge}<span class="badge">${e.slot}</span><br>
+        <span class="name" style="visibility:hidden">${esc(e.card.name)} · ${money(price(e))}</span></div>
+    </div>`;
+  }).join('');
+}
+
+function flip(el) {
+  el.classList.add('flipped');
+  el.parentElement.querySelector('.name').style.visibility = 'visible';
+}
+
+$('pack').addEventListener('click', ev => {
+  const el = ev.target.closest('.card');
+  if (el) flip(el);
+});
+
+$('flipBtn').onclick = () => {
+  document.querySelectorAll('.card:not(.flipped)').forEach((el, i) => setTimeout(() => flip(el), i * 120));
+};
+
+$('openBtn').onclick = () => {
+  currentPack = openPack();
+  renderPack(currentPack);
+  renderStats(record(currentPack));
+};
+
+$('boxBtn').onclick = () => {
+  let sum = 0;
+  for (let i = 0; i < 30; i++) sum += record(openPack());
+  renderStats();
+  $('status').textContent = `已快速开 30 包：合计 ${money(sum)}，平均每包 ${money(sum / 30)}。`;
+};
+
+$('resetBtn').onclick = () => {
+  if (!confirm('确定清空这个系列的开包记录和收藏吗？')) return;
+  localStorage.removeItem(`mtgsim:${setCode}`);
+  restore(); renderStats(0); $('pack').innerHTML = '';
+};
+
+$('loadBtn').onclick = async () => {
+  const code = $('setCode').value.trim().toLowerCase();
+  if (!code) return;
+  ['loadBtn', 'openBtn', 'flipBtn', 'boxBtn', 'resetBtn'].forEach(id => $(id).disabled = true);
+  $('status').textContent = '正在载入…';
+  try {
+    const { set, cards } = await loadSet(code);
+    pools = buildPools(cards);
+    setCode = code; setTitle = set.name;
+    restore();
+    $('setName').textContent = `${setTitle}（${code.toUpperCase()}）`;
+    $('status').textContent = `已载入 ${cards.length} 张：普通 ${pools.common.length} / 非普通 ${pools.uncommon.length} / 稀有 ${pools.rare.length} / 秘稀 ${pools.mythic.length}。`;
+    renderConfig(); renderStats(0); $('pack').innerHTML = '';
+    ['openBtn', 'flipBtn', 'boxBtn', 'resetBtn'].forEach(id => $(id).disabled = false);
+  } catch (err) {
+    $('status').textContent = `载入失败：${err.message}`;
+  } finally {
+    $('loadBtn').disabled = false;
+  }
+};
+</script>
+</body>
+</html>
