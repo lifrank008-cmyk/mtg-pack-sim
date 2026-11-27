@@ -3,302 +3,798 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MTG 开包模拟器（原型）</title>
+<title>MTG 开包模拟器</title>
 <style>
   :root { --bg:#12131a; --panel:#1d1f2b; --text:#e8e8f0; --muted:#9a9cb0; --accent:#c9a227; --rare:#e0b84a; --mythic:#ff6a2b; }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
-  header { padding:16px 24px; background:var(--panel); display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
-  header h1 { font-size:20px; margin:0 16px 0 0; }
-  input, button, select { font-size:15px; padding:8px 12px; border-radius:6px; border:1px solid #3a3d52; background:#262838; color:var(--text); }
+  body { margin:0; font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); overflow-x:hidden; }
+  header { padding:12px 20px; background:var(--panel); }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:4px 0; }
+  header h1 { font-size:20px; margin:0 12px 0 0; }
+  input, button, select, textarea { font-size:14px; padding:7px 10px; border-radius:6px; border:1px solid #3a3d52; background:#262838; color:var(--text); font-family:inherit; }
+  #setSelect { max-width:320px; }
   button { cursor:pointer; background:#34374d; }
   button.primary { background:var(--accent); color:#1a1a1a; border:none; font-weight:600; }
-  button:disabled { opacity:.45; cursor:not-allowed; }
-  #status { color:var(--muted); font-size:14px; }
-  main { display:grid; grid-template-columns:1fr 280px; gap:20px; padding:20px 24px; }
+  button:disabled, select:disabled { opacity:.45; cursor:not-allowed; }
+  .chk { display:inline-flex; align-items:center; gap:4px; }
+  #status { color:var(--muted); font-size:13px; }
+  #srcPanel { margin-top:8px; padding:10px; border:1px solid #3a3d52; border-radius:8px; font-size:13px; color:var(--muted); }
+  #srcPanel label { display:flex; align-items:center; gap:6px; margin:4px 0; }
+  #srcPanel textarea { width:100%; margin-top:4px; }
+  main { display:grid; grid-template-columns:1fr 290px; gap:20px; padding:20px; }
   @media (max-width:900px){ main { grid-template-columns:1fr; } }
-  #pack { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:16px; align-content:start; }
-  .slot { display:flex; flex-direction:column; align-items:center; gap:6px; }
-  .card { width:170px; aspect-ratio:488/680; perspective:1000px; cursor:pointer; }
-  .inner { position:relative; width:100%; height:100%; transition:transform .6s; transform-style:preserve-3d; }
+
+  /* ===== 卡牌 ===== */
+  #pack { display:grid; grid-template-columns:repeat(auto-fill,minmax(176px,1fr)); gap:22px 16px; align-content:start; }
+  .slot { position:relative; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .card { position:relative; z-index:1; width:170px; aspect-ratio:488/680; perspective:1000px; cursor:pointer; }
+  .inner { position:relative; width:100%; height:100%; transition:transform .6s; transform-style:preserve-3d; border-radius:8px; }
   .card.flipped .inner { transform:rotateY(180deg); }
-  .face { position:absolute; inset:0; backface-visibility:hidden; border-radius:8px; overflow:hidden; }
+  .face { position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden; border-radius:8px; overflow:hidden; }
   .back { background:radial-gradient(circle at 50% 45%,#5a4a2a 0,#2a2218 45%,#151210 100%); border:3px solid #3b3022; display:flex; align-items:center; justify-content:center; color:#a88d54; font-size:28px; font-weight:700; }
   .front { transform:rotateY(180deg); background:#000; }
   .front img { width:100%; height:100%; display:block; }
-  .card.flipped.rare .inner { box-shadow:0 0 18px 4px var(--rare); border-radius:8px; }
-  .card.flipped.mythic .inner { box-shadow:0 0 22px 6px var(--mythic); border-radius:8px; }
-  .meta { font-size:12px; color:var(--muted); text-align:center; min-height:32px; }
-  .badge { display:inline-block; padding:1px 6px; border-radius:4px; font-size:11px; margin-right:4px; background:#33364a; }
+  .meta { font-size:12px; color:var(--muted); text-align:center; min-height:34px; max-width:176px; }
+  .badge { display:inline-block; padding:1px 6px; border-radius:4px; font-size:11px; margin:1px 2px; background:#33364a; }
   .badge.foil { background:linear-gradient(90deg,#6ad,#c8f,#fd8); color:#111; }
   .badge.rare { background:var(--rare); color:#111; } .badge.mythic { background:var(--mythic); color:#111; }
+
+  /* 稀有预告：翻开前卡背发光 */
+  .card.hint-rare:not(.flipped) .back { animation:hintR 1.4s ease-in-out infinite; }
+  .card.hint-mythic:not(.flipped) .back { animation:hintM 1s ease-in-out infinite; }
+  @keyframes hintR { 50% { box-shadow:0 0 22px 6px rgba(224,184,74,.85); } }
+  @keyframes hintM { 50% { box-shadow:0 0 30px 10px rgba(255,106,43,.95); } }
+
+  /* 揭示特效：背后光芒、外发光、弹跳 */
+  .rays { position:absolute; left:50%; top:118px; width:440px; height:440px; margin:-220px 0 0 -220px; border-radius:50%; pointer-events:none; opacity:0; transition:opacity .6s; z-index:0;
+          background:repeating-conic-gradient(rgba(255,215,110,.38) 0 8deg, transparent 8deg 24deg);
+          -webkit-mask:radial-gradient(circle,#000 18%,transparent 66%); mask:radial-gradient(circle,#000 18%,transparent 66%);
+          animation:spin 14s linear infinite; }
+  .reveal-rare .rays { opacity:1; }
+  .reveal-mythic .rays { opacity:1; animation-duration:6s; background:repeating-conic-gradient(rgba(255,110,40,.55) 0 8deg, transparent 8deg 20deg); }
+  .reveal-rare .card .inner { box-shadow:0 0 18px 4px var(--rare); }
+  .reveal-mythic .card .inner { animation:mythGlow 1.6s ease-in-out infinite; }
+  @keyframes mythGlow { 0%,100% { box-shadow:0 0 20px 6px var(--mythic); } 50% { box-shadow:0 0 36px 12px #ffb347; } }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .card.pop { animation:pop .55s ease-out; }
+  @keyframes pop { 40% { transform:scale(1.16); } 100% { transform:scale(1); } }
+
+  /* 闪卡：彩虹边框（在卡图外围，不改动卡图本身） */
+  .card.foil.flipped::before { content:''; position:absolute; inset:-4px; border-radius:12px; z-index:-1;
+          background:conic-gradient(#ff5f6d,#ffc371,#f9f871,#6ee7b7,#60a5fa,#c084fc,#ff5f6d); animation:hue 3s linear infinite; }
+  @keyframes hue { to { filter:hue-rotate(360deg); } }
+
+  #fx { position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:50; }
+  #flash { position:fixed; inset:0; pointer-events:none; z-index:49; opacity:0; background:radial-gradient(circle,rgba(255,170,80,.55),transparent 70%); }
+  #flash.on { animation:flash .8s ease-out; }
+  @keyframes flash { 15% { opacity:1; } 100% { opacity:0; } }
+  #pack.shake { animation:shake .45s; }
+  @keyframes shake { 20% { transform:translate(-6px,3px); } 40% { transform:translate(6px,-3px); } 60% { transform:translate(-4px,2px); } 80% { transform:translate(3px,-1px); } }
+
+  /* ===== 侧栏 ===== */
   aside { background:var(--panel); border-radius:10px; padding:16px; align-self:start; }
   aside h2 { font-size:16px; margin:0 0 10px; }
   .stat { display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid #2c2f40; font-size:14px; }
   .stat b { color:var(--accent); }
   #top { font-size:13px; padding-left:18px; color:var(--muted); }
-  details { margin-top:12px; font-size:13px; color:var(--muted); }
-  table { width:100%; border-collapse:collapse; font-size:12px; } td { padding:2px 4px; border-bottom:1px solid #2c2f40; }
-  footer { padding:16px 24px; font-size:12px; color:var(--muted); border-top:1px solid #2c2f40; }
+  details { margin-top:12px; font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:12px; } td { padding:2px 4px; border-bottom:1px solid #2c2f40; vertical-align:top; }
+
+  /* ===== 卡牌详情 ===== */
+  #modal { position:fixed; inset:0; background:rgba(0,0,0,.75); z-index:60; display:flex; align-items:center; justify-content:center; padding:20px; }
+  #modal[hidden] { display:none; }
+  .mbox { position:relative; background:var(--panel); border-radius:12px; max-width:960px; width:100%; max-height:92vh; overflow:auto; padding:20px; display:grid; grid-template-columns:minmax(220px,340px) 1fr; gap:20px; }
+  @media (max-width:700px){ .mbox { grid-template-columns:1fr; } }
+  .mbox img.big { width:100%; border-radius:12px; display:block; margin-bottom:8px; }
+  #mclose { position:absolute; top:8px; right:10px; font-size:18px; padding:2px 10px; }
+  .face-txt { margin-bottom:14px; }
+  .face-txt h3 { margin:0 0 4px; font-size:18px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .tline { color:var(--muted); font-size:13px; margin-bottom:6px; }
+  .otext { white-space:pre-wrap; line-height:1.55; font-size:14px; }
+  .flavor { font-style:italic; color:var(--muted); margin-top:6px; white-space:pre-wrap; font-size:13px; }
+  .pt { text-align:right; font-weight:700; margin-top:4px; }
+  img.sym { height:15px; vertical-align:-2px; margin:0 1px; }
+  .sec { border-top:1px solid #33364a; padding-top:12px; margin-top:12px; }
+  .sec h4 { margin:0 0 8px; color:var(--accent); font-size:14px; }
+  .note { font-size:12px; color:var(--muted); }
+  a { color:#8fb4ff; }
+  footer { padding:16px 20px; font-size:12px; color:var(--muted); border-top:1px solid #2c2f40; line-height:1.6; }
 </style>
 </head>
 <body>
 <header>
-  <h1>MTG 开包模拟器</h1>
-  <label>系列代码 <input id="setCode" value="dsk" size="6" title="例如 dsk、blb、fdn、mkm"></label>
-  <button id="loadBtn">载入系列</button>
-  <button id="openBtn" class="primary" disabled>开一包</button>
-  <button id="flipBtn" disabled>全部翻开</button>
-  <button id="boxBtn" disabled>快速开 30 包（统计）</button>
-  <button id="resetBtn" disabled>清空记录</button>
-  <span id="status">输入系列代码后点击“载入系列”。</span>
+  <div class="row">
+    <h1>MTG 开包模拟器</h1>
+    <select id="setSelect"><option value="">正在载入系列列表…</option></select>
+    <label>代码 <input id="setCode" value="dsk" size="5"></label>
+    <label>数据来源
+      <select id="modeSelect">
+        <option value="auto">自动（优先 MTGJSON 真实配比）</option>
+        <option value="scryfall">仅 Scryfall（估算配比）</option>
+      </select>
+    </label>
+    <button id="srcBtn">补充卡池来源 ▾</button>
+    <button id="loadBtn">载入系列</button>
+  </div>
+  <div class="row">
+    <label>卡包 <select id="typeSelect" disabled></select></label>
+    <button id="openBtn" class="primary" disabled>开一包</button>
+    <button id="flipBtn" disabled>全部翻开</button>
+    <button id="boxBtn" disabled>快速开 30 包</button>
+    <button id="resetBtn" disabled>清空记录</button>
+    <label class="chk"><input type="checkbox" id="soundOn" checked> 音效</label>
+    <span id="status">选择系列后点击“载入系列”。</span>
+  </div>
+  <div id="srcPanel" hidden>
+    <div>以下来源用于 <b>Scryfall 估算模式</b>补充卡池；MTGJSON 模式会自动加载官方卡表引用的所有来源。</div>
+    <div id="kids"></div>
+    <label><input type="checkbox" id="spgOn" checked> 特邀卡 Special Guests（SPG，按发售日期自动匹配）</label>
+    <label style="display:block">自定义 Scryfall 查询（每行一条，结果加入“附加卡表”）
+      <textarea id="customQ" rows="2" placeholder="例如：set:otp"></textarea></label>
+  </div>
 </header>
 
 <main>
   <section id="pack"></section>
   <aside>
     <h2 id="setName">未载入系列</h2>
+    <div class="stat"><span>数据来源</span><b id="sMode">—</b></div>
     <div class="stat"><span>已开包数</span><b id="sPacks">0</b></div>
     <div class="stat"><span>累计价值（USD）</span><b id="sTotal">$0.00</b></div>
     <div class="stat"><span>平均每包</span><b id="sAvg">$0.00</b></div>
     <div class="stat"><span>本包价值</span><b id="sThis">$0.00</b></div>
+    <div class="stat"><span>稀有 / 秘稀</span><b id="sRM">0 / 0</b></div>
     <div class="stat"><span>收藏进度</span><b id="sColl">0 / 0</b></div>
     <h2 style="margin-top:14px">最高价值卡牌</h2>
     <ol id="top"></ol>
     <details>
-      <summary>卡包配比（估算）</summary>
+      <summary>卡包结构</summary>
       <table id="cfgTable"></table>
-      <p>概率为估算值，并非官方数据。价格来自 Scryfall 数据，仅供参考。</p>
+      <p id="cfgNote"></p>
     </details>
+    <p class="note">提示：先点击卡背翻开，再次点击可查看规则文字和中文翻译。</p>
   </aside>
 </main>
 
+<div id="modal" hidden><div class="mbox"><button id="mclose">✕</button><div id="mimg"></div><div id="mtxt"></div></div></div>
+<canvas id="fx"></canvas>
+<div id="flash"></div>
+
 <footer>
-  MTG 开包模拟器是非官方粉丝内容，依据 Fan Content Policy 发布，未获 Wizards 认可或背书。部分素材归 Wizards of the Coast 所有。©Wizards of the Coast LLC。
-  卡牌数据和图片来自 Scryfall API。本工具免费使用，不涉及任何付费内容。
+  MTG 开包模拟器是非官方粉丝内容，依据 Fan Content Policy 发布，未获 Wizards 认可或背书。部分素材归 Wizards of the Coast 所有。©Wizards of the Coast LLC。<br>
+  卡牌数据和图片来自 Scryfall API；卡包配比来自 MTGJSON。本工具免费使用，不涉及任何付费内容。概率与价格仅供参考。
 </footer>
 
 <script>
 const API = 'https://api.scryfall.com';
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const MTGJSON = 'https://mtgjson.com/api/v5';
 const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
+const money = v => `$${v.toFixed(2)}`;
+const status = t => { $('status').textContent = t; };
 
-// ===== 卡包配比：Play Booster（估算） =====
-// 每个格位使用权重抽取稀有度；空稀有度池会自动跳过。
-const CONFIG = {
-  name: 'Play Booster（估算）',
-  slots: [
-    { label: '普通',        count: 7, pick: { common: 1 } },
-    { label: '非普通',      count: 3, pick: { uncommon: 1 } },
-    { label: '稀有/秘稀',   count: 1, pick: { rare: 7, mythic: 1 } },
-    { label: '万能格',      count: 1, pick: { common: 42, uncommon: 42, rare: 14, mythic: 2 } },
-    { label: '闪卡',        count: 1, foil: true, pick: { common: 60, uncommon: 30, rare: 8.5, mythic: 1.5 } },
-    { label: '地',          count: 1, land: true, foilChance: 0.2 },
-  ]
+const BOOSTER_NAMES = {
+  play:'Play Booster 游戏补充包', collector:'Collector Booster 收藏补充包', draft:'Draft Booster 轮抽补充包',
+  set:'Set Booster 系列补充包', default:'Default Booster 补充包', jumpstart:'Jumpstart', 'collector-sample':'Collector Sample 收藏样包'
+};
+const SKIP_SOURCES = ['PLST']; // The List 数据量过大，跳过
+
+const S = {
+  code:'', setName:'', mode:'', type:'', allSets:[],
+  boosters:null, uuidMap:new Map(),   // MTGJSON
+  pools:null,                         // Scryfall 估算
+  cards:new Map(),                    // Scryfall id -> card
+  pack:[], stats:null, collection:{}, totalIds:new Set()
 };
 
-let pools = null, setCode = '', setTitle = '', currentPack = [];
-let stats = { packs: 0, total: 0, best: [] };
-let collection = {};
-
-// ===== 数据载入 =====
-async function fetchJson(url) {
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.details || `HTTP ${res.status}`);
+// ================= 网络 =================
+let lastCall = 0;
+async function sf(url, opt = {}) {   // Scryfall 请求，自动限速
+  const wait = Math.max(0, lastCall + 110 - Date.now());
+  if (wait) await sleep(wait);
+  lastCall = Date.now();
+  const res = await fetch(url, { method: opt.method || 'GET', body: opt.body,
+    headers: { Accept: 'application/json', ...(opt.headers || {}) } });
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (!res.ok) { const e = new Error(data.details || `HTTP ${res.status}`); e.status = res.status; throw e; }
   return data;
 }
 
-async function loadSet(code) {
-  const set = await fetchJson(`${API}/sets/${encodeURIComponent(code)}`);
-  const q = encodeURIComponent(`set:${code} is:booster game:paper`);
-  let url = `${API}/cards/search?q=${q}&unique=prints&order=set`;
-  const cards = [];
+async function searchAll(q) {
+  let url = `${API}/cards/search?q=${encodeURIComponent(q)}&unique=prints&order=set`;
+  const out = [];
   while (url) {
-    const data = await fetchJson(url);
-    cards.push(...data.data);
-    $('status').textContent = `正在载入… 已获取 ${cards.length} 张`;
-    url = data.has_more ? data.next_page : null;
-    if (url) await sleep(150); // 遵守 Scryfall 速率限制
+    let d;
+    try { d = await sf(url); } catch (e) { if (e.status === 404) break; throw e; }
+    out.push(...d.data);
+    status(`正在载入 ${q} … 已获取 ${out.length} 张`);
+    url = d.has_more ? d.next_page : null;
   }
-  return { set, cards };
+  return out;
 }
 
-function buildPools(cards) {
-  const p = { common: [], uncommon: [], rare: [], mythic: [], land: [] };
-  for (const c of cards) {
-    const type = c.type_line || '';
-    if (type.includes('Basic Land')) { p.land.push(c); continue; }
-    if (c.rarity === 'common' && type.startsWith('Land')) p.land.push(c);
-    if (p[c.rarity]) p[c.rarity].push(c);
+async function ensureCards(ids) {    // 按需批量获取 Scryfall 卡牌数据
+  const need = [...new Set(ids)].filter(id => id && !S.cards.has(id));
+  for (let i = 0; i < need.length; i += 75) {
+    const d = await sf(`${API}/cards/collection`, { method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ identifiers: need.slice(i, i + 75).map(id => ({ id })) }) });
+    d.data.forEach(c => S.cards.set(c.id, c));
   }
-  if (!p.land.length) p.land = p.common.slice();
-  return p;
 }
 
-// ===== 抽卡逻辑 =====
-function pickRarity(weights) {
-  const entries = Object.entries(weights).filter(([r]) => pools[r] && pools[r].length);
+async function loadMtgjsonSet(code) {
+  const up = code.toUpperCase();
+  try {
+    const r = await fetch(`${MTGJSON}/${up}.json.gz`);
+    if (!r.ok || !window.DecompressionStream) throw new Error('gz');
+    const txt = await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(txt).data;
+  } catch {
+    const r = await fetch(`${MTGJSON}/${up}.json`);
+    if (!r.ok) throw new Error(`MTGJSON HTTP ${r.status}`);
+    return (await r.json()).data;
+  }
+}
+
+// ================= 系列列表与补充来源 =================
+async function loadSetList() {
+  try {
+    const d = await sf(`${API}/sets`);
+    S.allSets = d.data;
+    const ok = ['expansion','core','masters','draft_innovation','funny'];
+    const today = new Date().toISOString().slice(0, 10);
+    const list = d.data.filter(s => ok.includes(s.set_type) && !s.digital && s.released_at && s.released_at <= today)
+                       .sort((a, b) => b.released_at.localeCompare(a.released_at));
+    $('setSelect').innerHTML = '<option value="">— 选择系列 —</option>' +
+      list.map(s => `<option value="${s.code}">${esc(s.name)}（${s.code.toUpperCase()}，${s.released_at.slice(0,7)}）</option>`).join('');
+    $('setSelect').value = $('setCode').value.trim().toLowerCase();
+    renderSources();
+  } catch (e) {
+    $('setSelect').innerHTML = '<option value="">系列列表载入失败</option>';
+    status(`系列列表载入失败：${e.message}（如果在公司网络，请换个人网络试试）`);
+  }
+}
+
+function renderSources() {
+  const code = $('setCode').value.trim().toLowerCase();
+  const kids = S.allSets.filter(s => s.parent_set_code === code && !s.digital);
+  const on = ['expansion','masterpiece','draft_innovation','funny','masters'];
+  $('kids').innerHTML = kids.length
+    ? kids.map(s => `<label><input type="checkbox" class="kid" value="${s.code}" ${on.includes(s.set_type) ? 'checked' : ''}>
+        ${esc(s.name)}（${s.code.toUpperCase()}，${s.set_type}，${s.card_count} 张）</label>`).join('')
+    : '<div>此系列没有子系列。</div>';
+}
+
+$('setSelect').onchange = () => { if ($('setSelect').value) { $('setCode').value = $('setSelect').value; renderSources(); } };
+$('setCode').onchange = renderSources;
+$('srcBtn').onclick = () => { $('srcPanel').hidden = !$('srcPanel').hidden; };
+
+// ================= MTGJSON 模式（真实卡表） =================
+function indexMtgjson(data) {
+  for (const c of data.cards || []) {
+    if (c.identifiers?.scryfallId) S.uuidMap.set(c.uuid, { sid: c.identifiers.scryfallId, finishes: c.finishes || [] });
+  }
+}
+
+async function loadMtgjson(code) {
+  status('正在从 MTGJSON 下载真实卡包配比…');
+  const data = await loadMtgjsonSet(code);
+  if (!data.booster || !Object.keys(data.booster).length) throw new Error('该系列在 MTGJSON 中没有卡包配比数据');
+  S.uuidMap = new Map();
+  indexMtgjson(data);
+  const sources = new Set();
+  Object.values(data.booster).forEach(b => (b.sourceSetCodes || []).forEach(s => sources.add(s.toUpperCase())));
+  sources.delete(code.toUpperCase());
+  for (const s of sources) {
+    if (SKIP_SOURCES.includes(s)) continue;
+    status(`正在载入扩展来源 ${s}…`);
+    try { indexMtgjson(await loadMtgjsonSet(s)); } catch (e) { console.warn('跳过来源', s, e); }
+  }
+  S.boosters = data.booster;
+  S.setName = data.name;
+  S.mode = 'mtgjson';
+  const order = ['play','collector','draft','set'];
+  return Object.keys(data.booster).sort((a, b) => ((order.indexOf(a) + 1) || 99) - ((order.indexOf(b) + 1) || 99));
+}
+
+function weightedPick(entries) {
   const total = entries.reduce((s, [, w]) => s + w, 0);
   let x = Math.random() * total;
-  for (const [r, w] of entries) { if ((x -= w) < 0) return r; }
-  return entries[entries.length - 1][0];
+  for (const [k, w] of entries) { if ((x -= w) < 0) return k; }
+  return entries.length ? entries[entries.length - 1][0] : null;
 }
 
-function sample(arr, exclude) {
-  let c = null;
-  for (let i = 0; i < 30; i++) {
-    c = arr[Math.floor(Math.random() * arr.length)];
-    if (!exclude.has(c.id)) break;
-  }
-  return c;
+function mkEntry(uuid, foil, slot) {
+  const m = S.uuidMap.get(uuid);
+  const etched = foil && !m.finishes.includes('foil') && m.finishes.includes('etched');
+  return { id: m.sid, foil, etched, slot };
 }
 
-function openPack() {
-  const used = new Set(), out = [];
-  for (const s of CONFIG.slots) {
-    for (let i = 0; i < s.count; i++) {
-      let card, foil = !!s.foil;
-      if (s.land) {
-        card = sample(pools.land, used);
-        foil = Math.random() < s.foilChance;
-      } else {
-        const rarity = pickRarity(s.pick);
-        card = sample(pools[rarity], s.foil ? new Set() : used);
-      }
-      if (!card) continue;
-      used.add(card.id);
-      out.push({ card, foil, slot: s.label });
+function openMtgjson(type) {
+  const b = S.boosters[type];
+  const variant = weightedPick(b.boosters.map(v => [v, v.weight]));
+  const out = [];
+  for (const [sheetName, count] of Object.entries(variant.contents)) {
+    const sheet = b.sheets[sheetName];
+    if (!sheet) continue;
+    const entries = Object.entries(sheet.cards).filter(([u]) => S.uuidMap.has(u));
+    if (sheet.fixed) {
+      for (const [u, w] of entries) for (let i = 0; i < w; i++) out.push(mkEntry(u, !!sheet.foil, sheetName));
+      continue;
+    }
+    const used = new Set();
+    for (let i = 0; i < count; i++) {
+      const pool = sheet.allowDuplicates ? entries : entries.filter(([u]) => !used.has(u));
+      if (!pool.length) break;
+      const u = weightedPick(pool);
+      used.add(u);
+      out.push(mkEntry(u, !!sheet.foil, sheetName));
     }
   }
   return out;
 }
 
+// ================= Scryfall 估算模式 =================
+const EXCLUDE_PROMO = ['buyabox','bundle','prerelease','promopack','datestamped','starterdeck','planeswalkerdeck',
+  'intropack','gameday','release','league','convention','judgegift','playerrewards','instore','openhouse'];
+const POOL_KEYS = ['C','U','R','M','land','landfa','bf_C','bf_U','bf_R','bf_M','ext_R','ext_M','serial','spg','bonus'];
+
+function classify(c, printedSize) {
+  if (c.digital) return null;
+  const pt = c.promo_types || [], fe = c.frame_effects || [], type = c.type_line || '';
+  if (pt.some(p => EXCLUDE_PROMO.includes(p))) return null;
+  if (type.includes('Basic Land')) return (c.full_art || c.border_color === 'borderless' || pt.includes('boosterfun')) ? 'landfa' : 'land';
+  if (pt.includes('serialized')) return 'serial';
+  const r = { common:'C', uncommon:'U', rare:'R', mythic:'M', special:'M' }[c.rarity];
+  if (!r) return null;
+  if (fe.includes('extendedart')) return (r === 'R' || r === 'M') ? 'ext_' + r : 'bf_' + r;
+  if (c.border_color === 'borderless' || fe.includes('showcase') || fe.includes('inverted') || fe.includes('etched') || pt.includes('boosterfun')) return 'bf_' + r;
+  const n = parseInt(c.collector_number, 10);
+  if (printedSize && (isNaN(n) || n > printedSize)) return null;
+  if (c.booster === false) return null;
+  return r;
+}
+
+const APPROX = {
+  play: [
+    { label:'普通', n:6, pick:{ C:1 } },
+    { label:'普通/特邀', n:1, pick:{ C:62, spg:1.5 } },
+    { label:'附加卡表', n:1, pick:{ bonus:1 } },
+    { label:'非普通', n:3, pick:{ U:1 } },
+    { label:'稀有/秘稀', n:1, pick:{ R:60, M:8, bf_R:5, bf_M:1 } },
+    { label:'万能格', n:1, pick:{ C:38, U:38, R:12, M:2, bf_C:4, bf_U:4, bf_R:1.5, bf_M:0.5 } },
+    { label:'闪卡', n:1, foil:true, pick:{ C:55, U:30, R:6, M:1, bf_C:3, bf_U:3, bf_R:1.5, bf_M:0.5 } },
+    { label:'地', n:1, foil:0.2, pick:{ land:4, landfa:1 } },
+  ],
+  collector: [
+    { label:'闪卡地', n:1, foil:true, pick:{ landfa:1 }, fallback:{ land:1 } },
+    { label:'闪卡普通', n:4, foil:true, pick:{ C:1 } },
+    { label:'闪卡非普通', n:2, foil:true, pick:{ U:1 } },
+    { label:'异画普通/非普通', n:2, pick:{ bf_C:1, bf_U:1.5 }, fallback:{ C:1, U:1 } },
+    { label:'闪卡异画普通/非普通', n:1, foil:true, pick:{ bf_C:1, bf_U:1.5 }, fallback:{ C:1, U:1 } },
+    { label:'闪卡稀有/秘稀', n:1, foil:true, pick:{ R:7, M:1 } },
+    { label:'延伸卡图稀有', n:1, pick:{ ext_R:7, ext_M:1 }, fallback:{ bf_R:7, bf_M:1 } },
+    { label:'异画稀有/秘稀', n:1, pick:{ bf_R:7, bf_M:1 }, fallback:{ ext_R:7, ext_M:1, R:7, M:1 } },
+    { label:'闪卡异画稀有/秘稀', n:1, foil:true, pick:{ bf_R:7, bf_M:1, ext_R:3, ext_M:0.5 }, fallback:{ R:7, M:1 } },
+    { label:'特殊格', n:1, foil:0.5, pick:{ bonus:10, spg:3, bf_M:3, serial:0.03 }, fallback:{ M:1 } },
+  ]
+};
+
+async function loadScryfall(code) {
+  const set = S.allSets.find(s => s.code === code) || await sf(`${API}/sets/${code}`);
+  const printed = set.printed_size || 0;
+  const pools = Object.fromEntries(POOL_KEYS.map(k => [k, []]));
+  const add = (c, k) => { if (k) { pools[k].push(c); S.cards.set(c.id, c); } };
+
+  (await searchAll(`set:${code} game:paper`)).forEach(c => add(c, classify(c, printed)));
+
+  for (const el of document.querySelectorAll('.kid:checked')) {
+    (await searchAll(`set:${el.value} game:paper`)).forEach(c => add(c, classify(c, 0) && 'bonus'));
+  }
+  if ($('spgOn').checked && set.released_at) {
+    const rel = new Date(set.released_at).getTime();
+    (await searchAll('set:spg')).filter(c => Math.abs(new Date(c.released_at).getTime() - rel) < 10 * 864e5)
+      .forEach(c => add(c, 'spg'));
+  }
+  for (const q of $('customQ').value.split('\n').map(s => s.trim()).filter(Boolean)) {
+    (await searchAll(q)).forEach(c => add(c, 'bonus'));
+  }
+  S.pools = pools;
+  S.setName = set.name;
+  S.mode = 'scryfall';
+  return ['play', 'collector'];
+}
+
+function pickKey(weights) {
+  if (!weights) return null;
+  const e = Object.entries(weights).filter(([k]) => S.pools[k] && S.pools[k].length);
+  return e.length ? weightedPick(e) : null;
+}
+
+function openApprox(type) {
+  const used = new Set(), out = [];
+  for (const s of APPROX[type]) {
+    for (let i = 0; i < s.n; i++) {
+      const k = pickKey(s.pick) || pickKey(s.fallback);
+      if (!k) continue;
+      const wantFoil = s.foil === true || (typeof s.foil === 'number' && Math.random() < s.foil);
+      let pool = S.pools[k];
+      const hasFoil = c => (c.finishes || []).some(f => f === 'foil' || f === 'etched');
+      if (wantFoil && pool.some(hasFoil)) pool = pool.filter(hasFoil);
+      let c;
+      for (let t = 0; t < 30; t++) {
+        c = pool[Math.floor(Math.random() * pool.length)];
+        if (k.startsWith('land') || !used.has(c.oracle_id || c.id)) break;
+      }
+      used.add(c.oracle_id || c.id);
+      const foil = wantFoil && hasFoil(c);
+      const fin = c.finishes || [];
+      out.push({ id: c.id, foil, etched: foil && !fin.includes('foil') && fin.includes('etched'), slot: s.label });
+    }
+  }
+  return out;
+}
+
+// ================= 统计与收藏 =================
+const cardOf = e => S.cards.get(e.id);
 function price(e) {
-  const p = e.card.prices || {};
-  const v = e.foil ? (p.usd_foil ?? p.usd_etched ?? p.usd) : (p.usd ?? p.usd_foil);
+  const p = cardOf(e)?.prices || {};
+  const v = e.etched ? (p.usd_etched ?? p.usd_foil) : e.foil ? (p.usd_foil ?? p.usd_etched ?? p.usd) : (p.usd ?? p.usd_foil);
   return v ? parseFloat(v) : 0;
 }
-const imgOf = c => c.image_uris?.normal || c.card_faces?.[0]?.image_uris?.normal || '';
-const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch]));
-const money = v => `$${v.toFixed(2)}`;
+function tierOf(e) {
+  const c = cardOf(e);
+  if (!c) return null;
+  if ((c.promo_types || []).includes('serialized') || c.rarity === 'mythic' || c.rarity === 'special' || c.rarity === 'bonus') return 'mythic';
+  return c.rarity === 'rare' ? 'rare' : null;
+}
+const sortScore = e => {
+  const c = cardOf(e); if (!c) return 0;
+  if ((c.type_line || '').includes('Basic Land')) return -1;
+  return ({ common:1, uncommon:2, rare:3, mythic:4, special:4, bonus:4 }[c.rarity] || 2) + (e.foil ? .5 : 0);
+};
 
-// ===== 记录与统计 =====
+const storeKey = () => `mtgsim2:${S.code}:${S.type}`;
+function save() { localStorage.setItem(storeKey(), JSON.stringify({ stats: S.stats, collection: S.collection })); }
+function restore() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(storeKey())); } catch {}
+  S.stats = d?.stats || { packs:0, total:0, rare:0, mythic:0, best:[] };
+  S.collection = d?.collection || {};
+}
+
 function record(pack) {
-  stats.packs++;
-  const value = pack.reduce((s, e) => s + price(e), 0);
-  stats.total += value;
+  const s = S.stats;
+  s.packs++;
+  const value = pack.reduce((t, e) => t + price(e), 0);
+  s.total += value;
   for (const e of pack) {
-    collection[e.card.id] = (collection[e.card.id] || 0) + 1;
-    stats.best.push({ name: e.card.name, foil: e.foil, v: price(e) });
+    S.collection[e.id] = (S.collection[e.id] || 0) + 1;
+    const t = tierOf(e);
+    if (t === 'rare') s.rare++; else if (t === 'mythic') s.mythic++;
+    s.best.push({ name: cardOf(e)?.name || '?', foil: e.foil, v: price(e) });
   }
-  stats.best.sort((a, b) => b.v - a.v);
-  stats.best = stats.best.slice(0, 5);
+  s.best.sort((a, b) => b.v - a.v);
+  s.best = s.best.slice(0, 5);
   save();
   return value;
 }
 
-function save() { localStorage.setItem(`mtgsim:${setCode}`, JSON.stringify({ stats, collection })); }
-function restore() {
-  const raw = localStorage.getItem(`mtgsim:${setCode}`);
-  const d = raw ? JSON.parse(raw) : null;
-  stats = d?.stats || { packs: 0, total: 0, best: [] };
-  collection = d?.collection || {};
+function computeTotal() {
+  const ids = new Set();
+  if (S.mode === 'mtgjson') {
+    Object.values(S.boosters[S.type].sheets).forEach(sh =>
+      Object.keys(sh.cards).forEach(u => { const m = S.uuidMap.get(u); if (m) ids.add(m.sid); }));
+  } else {
+    Object.values(S.pools).forEach(p => p.forEach(c => ids.add(c.id)));
+  }
+  S.totalIds = ids;
 }
 
 function renderStats(thisValue) {
-  $('sPacks').textContent = stats.packs;
-  $('sTotal').textContent = money(stats.total);
-  $('sAvg').textContent = money(stats.packs ? stats.total / stats.packs : 0);
+  const s = S.stats;
+  $('sMode').textContent = S.mode === 'mtgjson' ? 'MTGJSON 真实配比' : 'Scryfall 估算';
+  $('sPacks').textContent = s.packs;
+  $('sTotal').textContent = money(s.total);
+  $('sAvg').textContent = money(s.packs ? s.total / s.packs : 0);
   if (thisValue !== undefined) $('sThis').textContent = money(thisValue);
-  const all = new Set([...pools.common, ...pools.uncommon, ...pools.rare, ...pools.mythic].map(c => c.id));
-  const owned = Object.keys(collection).filter(id => all.has(id)).length;
-  $('sColl').textContent = `${owned} / ${all.size}（${all.size ? (owned / all.size * 100).toFixed(1) : 0}%）`;
-  $('top').innerHTML = stats.best.map(b => `<li>${esc(b.name)}${b.foil ? '（闪）' : ''} — ${money(b.v)}</li>`).join('');
+  $('sRM').textContent = `${s.rare} / ${s.mythic}`;
+  const owned = Object.keys(S.collection).filter(id => S.totalIds.has(id)).length;
+  const n = S.totalIds.size;
+  $('sColl').textContent = `${owned} / ${n}（${n ? (owned / n * 100).toFixed(1) : 0}%）`;
+  $('top').innerHTML = s.best.map(b => `<li>${esc(b.name)}${b.foil ? '（闪）' : ''} — ${money(b.v)}</li>`).join('');
 }
 
 function renderConfig() {
-  const rows = CONFIG.slots.map(s => {
-    const detail = s.land ? `基本地/普通地，${s.foilChance * 100}% 闪卡`
-      : Object.entries(s.pick).map(([r, w]) => `${r} ${w}`).join('，');
-    return `<tr><td>${s.label} ×${s.count}</td><td>${detail}</td></tr>`;
-  });
-  $('cfgTable').innerHTML = rows.join('');
+  if (S.mode === 'mtgjson') {
+    const b = S.boosters[S.type];
+    const main = b.boosters.reduce((a, v) => v.weight > a.weight ? v : a, b.boosters[0]);
+    $('cfgTable').innerHTML = Object.entries(main.contents).map(([k, n]) => {
+      const sh = b.sheets[k] || {};
+      return `<tr><td>${esc(k)} ×${n}</td><td>${Object.keys(sh.cards || {}).length} 张${sh.foil ? '，闪卡' : ''}</td></tr>`;
+    }).join('');
+    $('cfgNote').textContent = `共 ${b.boosters.length} 种卡包组合，上表为最常见组合。数据来自 MTGJSON；未处理颜色平衡规则。`;
+  } else {
+    $('cfgTable').innerHTML = APPROX[S.type].map(s => `<tr><td>${s.label} ×${s.n}</td><td>${
+      Object.entries(s.pick).filter(([k]) => S.pools[k].length).map(([k, w]) => `${k} ${w}`).join('，') || '（无可用卡池，跳过/替代）'}</td></tr>`).join('');
+    const sizes = POOL_KEYS.filter(k => S.pools[k].length).map(k => `${k}:${S.pools[k].length}`).join('  ');
+    $('cfgNote').textContent = `估算配比，非官方数据。卡池：${sizes}`;
+  }
 }
 
-// ===== 界面渲染 =====
-function renderPack(pack) {
-  $('pack').innerHTML = pack.map((e, i) => {
-    const r = e.card.rarity;
-    const cls = r === 'mythic' ? 'mythic' : r === 'rare' ? 'rare' : '';
-    const rBadge = cls ? `<span class="badge ${cls}">${r === 'mythic' ? '秘稀' : '稀有'}</span>` : '';
-    const fBadge = e.foil ? '<span class="badge foil">闪卡</span>' : '';
+// ================= 渲染卡包 =================
+const imgOf = (c, size = 'normal') => c?.image_uris?.[size] || c?.card_faces?.[0]?.image_uris?.[size] || '';
+
+function renderPack() {
+  $('pack').innerHTML = S.pack.map((e, i) => {
+    const c = cardOf(e), t = tierOf(e);
+    const rBadge = t ? `<span class="badge ${t}">${t === 'mythic' ? '秘稀' : '稀有'}</span>` : '';
+    const fBadge = e.foil ? `<span class="badge foil">${e.etched ? '蚀刻闪' : '闪卡'}</span>` : '';
     return `<div class="slot">
-      <div class="card ${cls}" data-i="${i}">
+      <div class="rays"></div>
+      <div class="card ${t ? 'hint-' + t : ''} ${e.foil ? 'foil' : ''}" data-i="${i}">
         <div class="inner">
           <div class="face back">MTG</div>
-          <div class="face front"><img src="${imgOf(e.card)}" alt="${esc(e.card.name)}" loading="lazy"></div>
+          <div class="face front"><img src="${imgOf(c)}" alt="${esc(c.name)}"></div>
         </div>
       </div>
-      <div class="meta">${rBadge}${fBadge}<span class="badge">${e.slot}</span><br>
-        <span class="name" style="visibility:hidden">${esc(e.card.name)} · ${money(price(e))}</span></div>
+      <div class="meta">${rBadge}${fBadge}<span class="badge">${esc(e.slot)}</span><br>
+        <span class="name" style="visibility:hidden">${esc(c.name)} · ${money(price(e))}</span></div>
     </div>`;
   }).join('');
 }
 
 function flip(el) {
+  if (el.classList.contains('flipped')) return;
   el.classList.add('flipped');
   el.parentElement.querySelector('.name').style.visibility = 'visible';
+  const t = tierOf(S.pack[+el.dataset.i]);
+  if (t) setTimeout(() => celebrate(el, t), 320);
 }
 
 $('pack').addEventListener('click', ev => {
   const el = ev.target.closest('.card');
-  if (el) flip(el);
+  if (!el) return;
+  if (el.classList.contains('flipped')) openDetail(S.pack[+el.dataset.i]);
+  else flip(el);
 });
 
 $('flipBtn').onclick = () => {
-  document.querySelectorAll('.card:not(.flipped)').forEach((el, i) => setTimeout(() => flip(el), i * 120));
+  const cards = [...document.querySelectorAll('.card:not(.flipped)')];
+  const normal = cards.filter(el => !tierOf(S.pack[+el.dataset.i]));
+  const special = cards.filter(el => tierOf(S.pack[+el.dataset.i]));
+  normal.forEach((el, i) => setTimeout(() => flip(el), i * 110));
+  special.forEach((el, i) => setTimeout(() => flip(el), normal.length * 110 + 500 + i * 1100));
 };
 
-$('openBtn').onclick = () => {
-  currentPack = openPack();
-  renderPack(currentPack);
-  renderStats(record(currentPack));
+// ================= 特效 =================
+const cv = $('fx'), cx = cv.getContext('2d');
+let parts = [], animating = false;
+function resize() { const d = devicePixelRatio || 1; cv.width = innerWidth * d; cv.height = innerHeight * d; cx.setTransform(d, 0, 0, d, 0, 0); }
+addEventListener('resize', resize); resize();
+
+function burst(x, y, colors, n, speed) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random());
+    parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, life: 1,
+      decay: 0.008 + Math.random() * 0.014, size: 1.5 + Math.random() * 3, color: colors[i % colors.length] });
+  }
+  if (!animating) loop();
+}
+function loop() {
+  animating = true;
+  cx.clearRect(0, 0, innerWidth, innerHeight);
+  parts = parts.filter(p => p.life > 0);
+  for (const p of parts) {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.12; p.vx *= 0.985; p.life -= p.decay;
+    cx.globalAlpha = Math.max(p.life, 0);
+    cx.fillStyle = p.color;
+    cx.beginPath(); cx.arc(p.x, p.y, p.size, 0, Math.PI * 2); cx.fill();
+  }
+  cx.globalAlpha = 1;
+  if (parts.length) requestAnimationFrame(loop);
+  else { animating = false; cx.clearRect(0, 0, innerWidth, innerHeight); }
+}
+function restartAnim(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+let actx = null;
+function chime(notes, wave = 'triangle') {
+  if (!$('soundOn').checked) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = actx.currentTime;
+    notes.forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain(), t = t0 + i * 0.09;
+      o.type = wave; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.16, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+      o.connect(g).connect(actx.destination);
+      o.start(t); o.stop(t + 1);
+    });
+  } catch {}
+}
+
+function celebrate(el, tier) {
+  el.parentElement.classList.add('reveal-' + tier);
+  restartAnim(el, 'pop');
+  const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  if (tier === 'mythic') {
+    burst(x, y, ['#ff6a2b', '#ffb347', '#ffd27a', '#ffffff', '#ff3d3d'], 160, 9);
+    setTimeout(() => burst(x, y, ['#ffd27a', '#ffffff'], 60, 5), 250);
+    restartAnim($('flash'), 'on');
+    restartAnim($('pack'), 'shake');
+    chime([523, 659, 784, 1047, 1319, 1568]);
+  } else {
+    burst(x, y, ['#e0b84a', '#fff3c4', '#ffd700'], 80, 6);
+    chime([659, 784, 988]);
+  }
+}
+
+// ================= 卡牌详情与中文 =================
+const SYM = s => s.replace(/\{([^}]+)\}/g, (m, k) =>
+  `<img class="sym" src="https://svgs.scryfall.io/card-symbols/${k.replace(/\//g, '')}.svg" alt="${m}">`);
+const fmt = t => SYM(esc(t || ''));
+const facesOf = c => (c.card_faces && c.card_faces.length) ? c.card_faces : [c];
+
+function faceHtml(f, zh) {
+  const name = zh ? f.printed_name || f.name : f.name;
+  const type = zh ? f.printed_type_line || f.type_line : f.type_line;
+  const text = zh ? f.printed_text || '' : f.oracle_text;
+  const pt = f.power != null ? `${f.power}/${f.toughness}` : (f.loyalty != null ? `忠诚 ${f.loyalty}` : (f.defense != null ? `防御 ${f.defense}` : ''));
+  return `<div class="face-txt">
+    <h3><span>${esc(name)}</span><span>${fmt(f.mana_cost)}</span></h3>
+    <div class="tline">${esc(type)}</div>
+    <div class="otext">${fmt(text)}</div>
+    ${!zh && f.flavor_text ? `<div class="flavor">${esc(f.flavor_text)}</div>` : ''}
+    ${pt ? `<div class="pt">${pt}</div>` : ''}</div>`;
+}
+
+const zhCache = new Map();
+async function findChinese(c) {
+  const key = c.oracle_id || c.card_faces?.[0]?.oracle_id || c.id;
+  if (zhCache.has(key)) return zhCache.get(key);
+  let z = null;
+  try { z = await sf(`${API}/cards/${c.set}/${encodeURIComponent(c.collector_number)}/zhs`); } catch {}
+  if (!z && key !== c.id) {
+    try {
+      const d = await sf(`${API}/cards/search?q=${encodeURIComponent(`oracleid:${key} lang:zhs`)}&unique=prints&order=released&dir=desc`);
+      z = d.data?.[0] || null;
+    } catch {}
+  }
+  if (z && !facesOf(z).some(f => f.printed_name || f.printed_text)) z = null;
+  zhCache.set(key, z);
+  return z;
+}
+
+async function machineTranslate(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) { out.push(''); continue; }
+    const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(line.slice(0, 480))}&langpair=en|zh-CN`);
+    const d = await r.json();
+    out.push(d.responseData?.translatedText || line);
+  }
+  return out.join('\n');
+}
+
+function openDetail(e) {
+  const c = cardOf(e);
+  if (!c) return;
+  const faces = facesOf(c);
+  const imgs = (c.card_faces && !c.image_uris) ? c.card_faces.map(f => f.image_uris?.large) : [c.image_uris?.large];
+  $('mimg').innerHTML = imgs.filter(Boolean).map(u => `<img class="big" src="${u}" alt="${esc(c.name)}">`).join('');
+  $('mtxt').innerHTML = `
+    ${faces.map(f => faceHtml(f, false)).join('')}
+    <div class="note">${esc(c.set_name)} #${esc(c.collector_number)} · ${esc(c.rarity)} · 画师 ${esc(c.artist)} ·
+      ${e.foil ? (e.etched ? '蚀刻闪 ' : '闪卡 ') : ''}${money(price(e))} · <a href="${c.scryfall_uri}" target="_blank" rel="noopener">在 Scryfall 查看</a></div>
+    <div class="sec"><h4>中文</h4><div id="zh">正在查找官方简体中文版本…</div></div>`;
+  $('modal').hidden = false;
+
+  findChinese(c).then(z => {
+    const box = $('zh');
+    if (!box) return;
+    if (z) {
+      box.innerHTML = facesOf(z).map(f => faceHtml(f, true)).join('') +
+        `<div class="note">官方简体中文印刷版本（${esc(z.set_name)}）。旧版印刷文字可能与最新 Oracle 勘误略有差异。</div>`;
+    } else {
+      box.innerHTML = `<div class="note">没有找到官方简体中文版本。</div><button id="mtBtn" style="margin-top:6px">机器翻译（仅供参考）</button>`;
+      $('mtBtn').onclick = async () => {
+        box.innerHTML = '正在翻译…';
+        try {
+          const parts = [];
+          for (const f of faces) {
+            const [n, t, x] = await Promise.all([machineTranslate(f.name), machineTranslate(f.type_line || ''), machineTranslate(f.oracle_text || '')]);
+            parts.push({ name:n, type_line:t, oracle_text:x, mana_cost:f.mana_cost });
+          }
+          box.innerHTML = parts.map(f => faceHtml(f, false)).join('') +
+            '<div class="note">机器翻译（MyMemory），关键词与规则用语可能不准确，请以英文原文为准。</div>';
+        } catch (err) { box.textContent = `翻译失败：${err.message}`; }
+      };
+    }
+  });
+}
+$('mclose').onclick = () => { $('modal').hidden = true; };
+$('modal').onclick = ev => { if (ev.target.id === 'modal') $('modal').hidden = true; };
+addEventListener('keydown', ev => { if (ev.key === 'Escape') $('modal').hidden = true; });
+
+// ================= 主流程 =================
+const ACTION_BTNS = ['openBtn', 'flipBtn', 'boxBtn', 'resetBtn', 'typeSelect'];
+const setBusy = busy => { ACTION_BTNS.forEach(id => $(id).disabled = busy); $('loadBtn').disabled = busy; };
+
+function newPack() { return S.mode === 'mtgjson' ? openMtgjson(S.type) : openApprox(S.type); }
+
+$('openBtn').onclick = async () => {
+  setBusy(true);
+  try {
+    const pack = newPack();
+    status('正在获取卡牌数据…');
+    await ensureCards(pack.map(e => e.id));
+    S.pack = pack.filter(e => S.cards.has(e.id)).sort((a, b) => sortScore(a) - sortScore(b));
+    renderPack();
+    renderStats(record(S.pack));
+    status(`已开出 ${S.pack.length} 张卡。`);
+  } catch (e) { status(`开包失败：${e.message}`); }
+  setBusy(false);
 };
 
-$('boxBtn').onclick = () => {
-  let sum = 0;
-  for (let i = 0; i < 30; i++) sum += record(openPack());
-  renderStats();
-  $('status').textContent = `已快速开 30 包：合计 ${money(sum)}，平均每包 ${money(sum / 30)}。`;
+$('boxBtn').onclick = async () => {
+  setBusy(true);
+  try {
+    const packs = Array.from({ length: 30 }, newPack);
+    status('正在获取 30 包的卡牌数据…');
+    await ensureCards(packs.flat().map(e => e.id));
+    let sum = 0;
+    packs.forEach(p => { sum += record(p.filter(e => S.cards.has(e.id))); });
+    renderStats();
+    status(`已快速开 30 包：合计 ${money(sum)}，平均每包 ${money(sum / 30)}。`);
+  } catch (e) { status(`开包失败：${e.message}`); }
+  setBusy(false);
 };
 
 $('resetBtn').onclick = () => {
-  if (!confirm('确定清空这个系列的开包记录和收藏吗？')) return;
-  localStorage.removeItem(`mtgsim:${setCode}`);
+  if (!confirm('确定清空这个系列和卡包类型的开包记录与收藏吗？')) return;
+  localStorage.removeItem(storeKey());
   restore(); renderStats(0); $('pack').innerHTML = '';
+};
+
+$('typeSelect').onchange = () => {
+  S.type = $('typeSelect').value;
+  computeTotal(); restore(); renderConfig(); renderStats(0);
+  $('pack').innerHTML = '';
 };
 
 $('loadBtn').onclick = async () => {
   const code = $('setCode').value.trim().toLowerCase();
   if (!code) return;
-  ['loadBtn', 'openBtn', 'flipBtn', 'boxBtn', 'resetBtn'].forEach(id => $(id).disabled = true);
-  $('status').textContent = '正在载入…';
+  setBusy(true);
+  $('typeSelect').innerHTML = '';
+  let types = null, note = '';
   try {
-    const { set, cards } = await loadSet(code);
-    pools = buildPools(cards);
-    setCode = code; setTitle = set.name;
-    restore();
-    $('setName').textContent = `${setTitle}（${code.toUpperCase()}）`;
-    $('status').textContent = `已载入 ${cards.length} 张：普通 ${pools.common.length} / 非普通 ${pools.uncommon.length} / 稀有 ${pools.rare.length} / 秘稀 ${pools.mythic.length}。`;
-    renderConfig(); renderStats(0); $('pack').innerHTML = '';
-    ['openBtn', 'flipBtn', 'boxBtn', 'resetBtn'].forEach(id => $(id).disabled = false);
-  } catch (err) {
-    $('status').textContent = `载入失败：${err.message}`;
-  } finally {
+    if ($('modeSelect').value === 'auto') {
+      try { types = await loadMtgjson(code); }
+      catch (e) { note = `（MTGJSON 不可用：${e.message}，已改用 Scryfall 估算）`; console.warn(e); }
+    }
+    if (!types) types = await loadScryfall(code);
+    S.code = code;
+    $('typeSelect').innerHTML = types.map(t => `<option value="${t}">${esc(BOOSTER_NAMES[t] || t)}</option>`).join('');
+    S.type = types.includes('play') ? 'play' : types[0];
+    $('typeSelect').value = S.type;
+    $('setName').textContent = `${S.setName}（${code.toUpperCase()}）`;
+    computeTotal(); restore(); renderConfig(); renderStats(0);
+    $('pack').innerHTML = '';
+    setBusy(false);
+    status(`已载入 ${S.setName}，可开 ${types.length} 种卡包${note}`);
+  } catch (e) {
+    status(`载入失败：${e.message}${note}`);
     $('loadBtn').disabled = false;
   }
 };
+
+loadSetList();
 </script>
 </body>
 </html>
